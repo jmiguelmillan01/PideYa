@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Upload, X, ImageIcon, AlertCircle } from "lucide-react";
-import type { Category, Product } from "@/types";
+import { AlertCircle, Check, ImageIcon, Sparkles, Upload, X } from "lucide-react";
+import type { Addon, Category, Product } from "@/types";
 import { saveProduct, uploadProductImage } from "@/lib/data/repository";
+import { formatCOP } from "@/lib/format";
 
 interface ProductFormModalProps {
   isOpen: boolean;
   categories: Category[];
+  addons: Addon[];
+  initialAddonIds: string[];
   editingProduct: Product | null;
   onClose: () => void;
   onSaved: () => void;
@@ -16,6 +19,8 @@ interface ProductFormModalProps {
 export function ProductFormModal({
   isOpen,
   categories,
+  addons,
+  initialAddonIds,
   editingProduct,
   onClose,
   onSaved,
@@ -26,6 +31,7 @@ export function ProductFormModal({
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [isAvailable, setIsAvailable] = useState(true);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -40,6 +46,7 @@ export function ProductFormModal({
       setDescription(editingProduct.description);
       setImageUrl(editingProduct.image_url);
       setIsAvailable(editingProduct.is_available);
+      setSelectedAddonIds(initialAddonIds);
     } else {
       setName("");
       setCategoryId(categories[0]?.id ?? "");
@@ -47,11 +54,18 @@ export function ProductFormModal({
       setDescription("");
       setImageUrl("/images/hamburguesa-especial.jpg");
       setIsAvailable(true);
+      setSelectedAddonIds([]);
     }
     setError(null);
-  }, [isOpen, editingProduct, categories]);
+  }, [isOpen, editingProduct, categories, initialAddonIds]);
 
   if (!isOpen) return null;
+
+  const toggleAddon = (id: string) => {
+    setSelectedAddonIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -102,6 +116,7 @@ export function ProductFormModal({
         price: parsedPrice,
         image_url: imageUrl.trim() || "/images/hamburguesa-especial.jpg",
         is_available: isAvailable,
+        addon_ids: selectedAddonIds,
       });
       onSaved();
       onClose();
@@ -266,6 +281,49 @@ export function ProductFormModal({
               className="w-full resize-none rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-800 focus:border-orange-500 focus:bg-white focus:outline-none"
             />
           </div>
+
+          {/* Associated Addons (RF-13) */}
+          {addons.length > 0 && (
+            <div className="space-y-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-stone-700">
+                <Sparkles className="h-3.5 w-3.5 text-orange-600" />
+                Adiciones disponibles para este producto
+              </label>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {addons.map((addon) => {
+                  const checked = selectedAddonIds.includes(addon.id);
+                  return (
+                    <button
+                      key={addon.id}
+                      type="button"
+                      onClick={() => toggleAddon(addon.id)}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
+                        checked
+                          ? "border-orange-500 bg-orange-50 text-orange-950"
+                          : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate font-semibold">
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            checked
+                              ? "border-orange-600 bg-orange-600 text-white"
+                              : "border-stone-300 bg-white"
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3" />}
+                        </span>
+                        <span className="truncate">{addon.name}</span>
+                      </span>
+                      <span className="ml-1.5 shrink-0 font-bold text-orange-700">
+                        +{formatCOP(addon.price)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </form>
 
         <div className="flex justify-end gap-2.5 border-t border-stone-100 bg-white px-5 py-4">

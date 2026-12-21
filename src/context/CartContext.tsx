@@ -8,16 +8,32 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import type { CartItem, Product } from "@/types";
+import type { CartItem, Product, SelectedAddon } from "@/types";
 
 const CART_STORAGE_KEY = "pideya_cart_v1";
+
+export function getCartItemUnitPrice(item: {
+  product: Product;
+  selectedAddons?: SelectedAddon[];
+}): number {
+  const addonsSum = (item.selectedAddons ?? []).reduce(
+    (sum, a) => sum + Number(a.price),
+    0
+  );
+  return Number(item.product.price) + addonsSum;
+}
 
 interface CartContextValue {
   items: CartItem[];
   totalItems: number;
   subtotal: number;
   isHydrated: boolean;
-  addItem: (product: Product, quantity: number, notes: string) => void;
+  addItem: (
+    product: Product,
+    quantity: number,
+    notes: string,
+    selectedAddons?: SelectedAddon[]
+  ) => void;
   updateQuantity: (cartItemId: string, quantity: number) => void;
   removeItem: (cartItemId: string) => void;
   clearCart: () => void;
@@ -35,7 +51,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (saved) {
         const parsed = JSON.parse(saved) as CartItem[];
         if (Array.isArray(parsed)) {
-          setItems(parsed);
+          setItems(
+            parsed.map((item) => ({
+              ...item,
+              selectedAddons: Array.isArray(item.selectedAddons)
+                ? item.selectedAddons
+                : [],
+            }))
+          );
         }
       }
     } catch {
@@ -55,9 +78,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, isHydrated]);
 
   const addItem = useCallback(
-    (product: Product, quantity: number, notes: string) => {
+    (
+      product: Product,
+      quantity: number,
+      notes: string,
+      selectedAddons: SelectedAddon[] = []
+    ) => {
       const normalizedNotes = notes.trim();
-      const cartItemId = `${product.id}::${normalizedNotes.toLowerCase()}`;
+      const sortedAddons = [...selectedAddons].sort((a, b) =>
+        a.id.localeCompare(b.id)
+      );
+      const addonKey = sortedAddons.map((a) => a.id).join(",");
+      const cartItemId = `${product.id}::${addonKey}::${normalizedNotes.toLowerCase()}`;
 
       setItems((prev) => {
         const existing = prev.find((item) => item.cartItemId === cartItemId);
@@ -75,6 +107,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             product,
             quantity,
             notes: normalizedNotes,
+            selectedAddons: sortedAddons,
           },
         ];
       });
@@ -109,7 +142,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const subtotal = useMemo(
     () =>
       items.reduce(
-        (acc, item) => acc + Number(item.product.price) * item.quantity,
+        (acc, item) => acc + getCartItemUnitPrice(item) * item.quantity,
         0
       ),
     [items]

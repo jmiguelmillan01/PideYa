@@ -9,12 +9,26 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Download,
+  Lock,
+  LockOpen,
   Smartphone,
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import type { Order, PaymentMethod } from "@/types";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import type { CashShift, Order, PaymentMethod } from "@/types";
+import {
+  DELIVERY_LABELS,
   PAYMENT_LABELS,
   formatCOP,
   formatOrderCode,
@@ -25,14 +39,21 @@ import {
   getLocalDayBounds,
   toLocalDateInputValue,
 } from "@/lib/format";
-import { fetchPaidOrdersByRange } from "@/lib/data/repository";
+import {
+  closeCashShift,
+  fetchCashShifts,
+  fetchPaidOrdersByRange,
+  fetchPaidOrdersByShift,
+  openCashShift,
+} from "@/lib/data/repository";
 
-export type SalesPeriod = "today" | "yesterday" | "last7" | "custom";
+export type SalesPeriod = "shift" | "today" | "yesterday" | "last7" | "custom";
 
 interface TodaySalesViewProps {
   refreshKey: number;
   unpaidActiveCount: number;
   onGoToOrders: () => void;
+  onShiftChanged?: () => void;
 }
 
 const PAYMENT_BREAKDOWN_META: Array<{
@@ -82,10 +103,19 @@ function parseLocalDateInput(value: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
+function escapeCsvCell(val: string | number | null | undefined): string {
+  const str = String(val ?? "");
+  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 export function TodaySalesView({
   refreshKey,
   unpaidActiveCount,
   onGoToOrders,
+  onShiftChanged,
 }: TodaySalesViewProps) {
   const [period, setPeriod] = useState<SalesPeriod>("last7");
   const [customDate, setCustomDate] = useState<string>(() =>
@@ -94,7 +124,51 @@ export function TodaySalesView({
   const [paidOrders, setPaidOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Cash Shifts state (RF-17)
+  const [shifts, setShifts] = useState<CashShift[]>([]);
+  const [shiftPaidOrders, setShiftPaidOrders] = useState<Order[]>([]);
+  const [shiftModalMode, setShiftModalMode] = useState<"open" | "close" | null>(
+    null
+  );
+  const [shiftCashInput, setShiftCashInput] = useState("50000");
+  const [savingShift, setSavingShift] = useState(false);
+
+  const openShift = useMemo(
+    () => shifts.find((s) => s.status === "abierto") ?? null,
+    [shifts]
+  );
+
+  // Load shifts
+  useEffect(() => {
+    let active = true;
+    fetchCashShifts().then(async (list) => {
+      if (!active) return;
+      setShifts(list);
+      const current = list.find((s) => s.status === "abierto");
+      if (current) {
+        const sOrders = await fetchPaidOrdersByShift(current.id);
+        if (active) setShiftPaidOrders(sOrders);
+      } else {
+        setShiftPaidOrders([]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
+
   const rangeInfo = useMemo(() => {
+    if (period === "shift" && openShift) {
+      return {
+        start: new Date(openShift.opened_at),
+        end: new Date(),
+        title: "Ventas del Turno Actual",
+        badge: `Abierto ${formatOrderDate(openShift.opened_at)}`,
+        isMultiDay: false,
+        fileSuffix: "turno-actual",
+      };
+    }
+
     if (period === "today") {
       const bounds = getLocalDayBounds(new Date());
       const label = new Intl.DateTimeFormat("es-CO", {
@@ -107,6 +181,7 @@ export function TodaySalesView({
         title: "Total Vendido Hoy",
         badge: label,
         isMultiDay: false,
+        fileSuffix: toLocalDateInputValue(bounds.start),
       };
     }
 
@@ -124,6 +199,7 @@ export function TodaySalesView({
         title: "Total Vendido Ayer",
         badge: label,
         isMultiDay: false,
+        fileSuffix: toLocalDateInputValue(bounds.start),
       };
     }
 
@@ -140,6 +216,7 @@ export function TodaySalesView({
         title: "Ventas del Día Seleccionado",
         badge: label,
         isMultiDay: false,
+        fileSuffix: customDate,
       };
     }
 
@@ -153,13 +230,19 @@ export function TodaySalesView({
       title: "Ventas de los Últimos 7 Días",
       badge: `${fmt.format(bounds.start)} – ${fmt.format(bounds.end)}`,
       isMultiDay: true,
+      fileSuffix: "ultimos-7-dias",
     };
-  }, [period, customDate]);
+  }, [period, customDate, openShift]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPaidOrdersByRange(rangeInfo.start, rangeInfo.end)
+    const loader =
+      period === "shift" && openShift
+        ? fetchPaidOrdersByShift(openShift.id)
+        : fetchPaidOrdersByRange(rangeInfo.start, rangeInfo.end);
+
+    loader
       .then((rows) => {
         if (active) setPaidOrders(rows);
       })
@@ -169,7 +252,24 @@ export function TodaySalesView({
     return () => {
       active = false;
     };
-  }, [rangeInfo.start, rangeInfo.end, refreshKey]);
+  }, [period, openShift, rangeInfo.start, rangeInfo.end, refreshKey]);
+
+  const shiftStats = useMemo(() => {
+    const total = shiftPaidOrders.reduce(
+      (sum, o) => sum + Number(o.total_amount),
+      0
+    );
+    const cashSales = shiftPaidOrders
+      .filter((o) => o.payment_method === "efectivo")
+      .reduce((sum, o) => sum + Number(o.total_amount), 0);
+    const expectedDrawer = (openShift?.opening_cash ?? 0) + cashSales;
+    return {
+      total,
+      cashSales,
+      expectedDrawer,
+      count: shiftPaidOrders.length,
+    };
+  }, [shiftPaidOrders, openShift]);
 
   const summary = useMemo(() => {
     const totalRevenue = paidOrders.reduce(
@@ -192,10 +292,19 @@ export function TodaySalesView({
       { name: string; quantity: number; revenue: number }
     >();
 
+    // Peak hours accumulator (RF-18)
+    const hourlyMap = new Map<number, { orders: number; revenue: number }>();
+
     for (const order of paidOrders) {
       const bucket = byMethod[order.payment_method] ?? byMethod.efectivo;
       bucket.amount += Number(order.total_amount);
       bucket.count += 1;
+
+      const hr = new Date(order.paid_at ?? order.created_at).getHours();
+      const hrBucket = hourlyMap.get(hr) ?? { orders: 0, revenue: 0 };
+      hrBucket.orders += 1;
+      hrBucket.revenue += Number(order.total_amount);
+      hourlyMap.set(hr, hrBucket);
 
       for (const item of order.items) {
         const key = item.product_name.trim();
@@ -214,7 +323,28 @@ export function TodaySalesView({
       .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
       .slice(0, 3);
 
-    // Build 7-day daily series (chronological left-to-right for chart)
+    // Peak hours chart data (show hours with activity or 17h-23h evening window)
+    const activeHours = Array.from(hourlyMap.keys());
+    const minHour =
+      activeHours.length > 0 ? Math.min(17, ...activeHours) : 17;
+    const maxHour =
+      activeHours.length > 0 ? Math.max(23, ...activeHours) : 23;
+    const peakHoursData: Array<{
+      hourLabel: string;
+      orders: number;
+      revenue: number;
+    }> = [];
+    for (let h = minHour; h <= maxHour; h++) {
+      const entry = hourlyMap.get(h) ?? { orders: 0, revenue: 0 };
+      const label =
+        h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`;
+      peakHoursData.push({
+        hourLabel: label,
+        orders: entry.orders,
+        revenue: entry.revenue,
+      });
+    }
+
     const dailyRows: Array<{
       dateKey: string;
       shortLabel: string;
@@ -267,8 +397,9 @@ export function TodaySalesView({
 
         dailyRows.push({
           dateKey: key,
-          shortLabel: shortFmt.format(d),
-          fullLabel: key === todayKey ? `Hoy (${fullFmt.format(d)})` : fullFmt.format(d),
+          shortLabel: key === todayKey ? "Hoy" : shortFmt.format(d),
+          fullLabel:
+            key === todayKey ? `Hoy (${fullFmt.format(d)})` : fullFmt.format(d),
           isToday: key === todayKey,
           total,
           ordersCount: dayOrders.length,
@@ -277,11 +408,6 @@ export function TodaySalesView({
       }
     }
 
-    const maxDayTotal = dailyRows.reduce(
-      (max, r) => Math.max(max, r.total),
-      0
-    );
-
     return {
       totalRevenue,
       confirmedCount,
@@ -289,7 +415,7 @@ export function TodaySalesView({
       byMethod,
       topProducts,
       dailyRows,
-      maxDayTotal,
+      peakHoursData,
     };
   }, [paidOrders, rangeInfo.isMultiDay]);
 
@@ -303,11 +429,201 @@ export function TodaySalesView({
     setPeriod("custom");
   };
 
+  // CSV Export (RF-18)
+  const handleExportCsv = () => {
+    const headers = [
+      "Pedido",
+      "Fecha Pago",
+      "Cliente",
+      "Origen",
+      "Tipo Entrega",
+      "Mesa / Direccion",
+      "Metodo Pago",
+      "Detalle Productos",
+      "Domicilio",
+      "Total",
+    ];
+    const rows = paidOrders.map((o) => {
+      const detail = o.items
+        .map((it) => {
+          const extras =
+            it.selected_addons && it.selected_addons.length > 0
+              ? ` [+ ${it.selected_addons.map((a) => a.name).join("; ")}]`
+              : "";
+          return `${it.quantity}x ${it.product_name}${extras}`;
+        })
+        .join(" | ");
+
+      return [
+        formatOrderCode(o.order_number),
+        formatOrderDate(o.paid_at ?? o.created_at),
+        o.customer_name,
+        o.order_source === "pos_local" ? "POS Local" : "Web",
+        DELIVERY_LABELS[o.delivery_type],
+        o.delivery_type === "mesa"
+          ? `Mesa #${o.table_number ?? ""}`
+          : o.address ?? "",
+        PAYMENT_LABELS[o.payment_method],
+        detail,
+        o.delivery_fee,
+        o.total_amount,
+      ]
+        .map(escapeCsvCell)
+        .join(",");
+    });
+
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pideya-ventas-${rangeInfo.fileSuffix}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleConfirmShiftAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingShift(true);
+    try {
+      const amount = Math.max(0, Number(shiftCashInput) || 0);
+      if (shiftModalMode === "open") {
+        await openCashShift(amount);
+      } else if (shiftModalMode === "close" && openShift) {
+        await closeCashShift(openShift.id, amount);
+        if (period === "shift") setPeriod("today");
+      }
+      const updated = await fetchCashShifts();
+      setShifts(updated);
+      const current = updated.find((s) => s.status === "abierto");
+      if (current) {
+        setShiftPaidOrders(await fetchPaidOrdersByShift(current.id));
+      } else {
+        setShiftPaidOrders([]);
+      }
+      setShiftModalMode(null);
+      onShiftChanged?.();
+    } finally {
+      setSavingShift(false);
+    }
+  };
+
+  const closedShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cerrado").slice(0, 5),
+    [shifts]
+  );
+
   return (
     <section className="space-y-5">
-      {/* Period Selector Bar */}
+      {/* Cash Shift Control Bar (RF-17) */}
+      <div
+        className={`rounded-3xl border p-4 shadow-xs ${
+          openShift
+            ? "border-emerald-200 bg-emerald-50/70"
+            : "border-stone-200 bg-white"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
+                openShift
+                  ? "bg-emerald-600 text-white"
+                  : "bg-stone-200 text-stone-600"
+              }`}
+            >
+              {openShift ? (
+                <LockOpen className="h-5 w-5" />
+              ) : (
+                <Lock className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold text-stone-900">
+                  {openShift ? "Turno de Caja ABIERTO" : "Turno de Caja Cerrado"}
+                </span>
+                {openShift && (
+                  <span className="rounded-full bg-emerald-200/80 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                    {shiftStats.count} pago(s)
+                  </span>
+                )}
+              </div>
+              {openShift ? (
+                <p className="text-xs text-stone-600">
+                  Abierto: {formatOrderDate(openShift.opened_at)} · Base:{" "}
+                  <strong>{formatCOP(openShift.opening_cash)}</strong> ·
+                  Esperado en efectivo:{" "}
+                  <strong className="text-emerald-800">
+                    {formatCOP(shiftStats.expectedDrawer)}
+                  </strong>
+                </p>
+              ) : (
+                <p className="text-xs text-stone-500">
+                  Abre un turno al iniciar la jornada para agrupar tus ventas
+                  nocturnas incluso después de medianoche.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {openShift ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPeriod("shift")}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                    period === "shift"
+                      ? "bg-stone-950 text-white"
+                      : "bg-white text-stone-800 ring-1 ring-emerald-300 hover:bg-emerald-100"
+                  }`}
+                >
+                  Ver ventas del turno
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShiftCashInput(String(shiftStats.expectedDrawer));
+                    setShiftModalMode("close");
+                  }}
+                  className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-rose-700"
+                >
+                  Cerrar Turno
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShiftCashInput("50000");
+                  setShiftModalMode("open");
+                }}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
+              >
+                Abrir Turno de Caja
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Period Selector & CSV Export Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-stone-200/80 bg-white p-3.5 shadow-xs">
         <div className="flex flex-wrap gap-1.5">
+          {openShift && (
+            <button
+              type="button"
+              onClick={() => setPeriod("shift")}
+              className={`rounded-2xl px-3.5 py-2 text-xs font-extrabold transition ${
+                period === "shift"
+                  ? "bg-emerald-600 text-white shadow-xs"
+                  : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+              }`}
+            >
+              Turno actual
+            </button>
+          )}
           {(
             [
               { id: "today", label: "Hoy" },
@@ -330,16 +646,11 @@ export function TodaySalesView({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="sales-date-picker"
-            className="text-xs font-bold text-stone-500"
-          >
-            Elegir día:
-          </label>
+        <div className="flex flex-wrap items-center gap-2">
           <input
             id="sales-date-picker"
             type="date"
+            aria-label="Elegir fecha"
             value={customDate}
             max={toLocalDateInputValue(new Date())}
             onChange={(e) => {
@@ -353,6 +664,16 @@ export function TodaySalesView({
                 : "border-stone-200 bg-stone-50 text-stone-700"
             }`}
           />
+
+          <button
+            type="button"
+            disabled={paidOrders.length === 0}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-stone-950 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-stone-800 disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Exportar CSV
+          </button>
         </div>
       </div>
 
@@ -412,68 +733,128 @@ export function TodaySalesView({
         )}
       </div>
 
-      {/* Multi-Day Bar Chart & Day-by-Day Table (only when viewing Last 7 Days) */}
-      {rangeInfo.isMultiDay && (
-        <div className="space-y-5 rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-                <BarChart3 className="h-4 w-4 text-orange-600" />
-                Comparativa Día por Día (Últimos 7 días)
-              </h2>
-              <p className="mt-0.5 text-xs text-stone-500">
-                Haz clic en cualquier barra o fila para ver el detalle exacto de
-                ese día.
-              </p>
+      {/* Recharts Analytics Row (RF-18) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {rangeInfo.isMultiDay && (
+          <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+              <BarChart3 className="h-4 w-4 text-orange-600" />
+              Ventas por Día (Últimos 7 días)
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Haz clic en cualquier barra para ver el detalle de ese día.
+            </p>
+            <div className="mt-4 h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={summary.dailyRows}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#f0ece6"
+                  />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fontSize: 11, fill: "#57534e" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => `$${Math.round(Number(v) / 1000)}k`}
+                    tick={{ fontSize: 11, fill: "#78716c" }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={46}
+                  />
+                  <Tooltip
+                    formatter={(val) => [formatCOP(Number(val)), "Ventas"]}
+                    contentStyle={{
+                      borderRadius: "14px",
+                      border: "1px solid #e7e5e4",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Bar
+                    dataKey="total"
+                    radius={[10, 10, 4, 4]}
+                    className="cursor-pointer"
+                    onClick={(data) => {
+                      const payload = data as { dateKey?: string };
+                      if (payload?.dateKey) handleInspectDay(payload.dateKey);
+                    }}
+                  >
+                    {summary.dailyRows.map((entry) => (
+                      <Cell
+                        key={entry.dateKey}
+                        fill={entry.isToday ? "#ea580c" : "#292524"}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </div>
+        )}
 
-          {/* Visual Bar Chart */}
-          <div className="grid grid-cols-7 items-end gap-2 pt-4 sm:gap-3">
-            {summary.dailyRows.map((row) => {
-              const heightPct =
-                summary.maxDayTotal > 0
-                  ? Math.max(row.total > 0 ? 12 : 4, Math.round((row.total / summary.maxDayTotal) * 100))
-                  : 4;
-              return (
-                <button
-                  key={row.dateKey}
-                  type="button"
-                  onClick={() => handleInspectDay(row.dateKey)}
-                  className="group flex flex-col items-center gap-1.5 text-center focus:outline-none"
-                >
-                  <span className="text-[10px] font-extrabold text-stone-700 group-hover:text-orange-600 sm:text-[11px]">
-                    {row.total > 0 ? `$${Math.round(row.total / 1000)}k` : "$0"}
-                  </span>
-                  <div className="flex h-36 w-full items-end justify-center rounded-2xl bg-stone-100 p-1.5 transition group-hover:bg-orange-50">
-                    <div
-                      className={`w-full rounded-xl transition-all ${
-                        row.isToday
-                          ? "bg-orange-600 group-hover:bg-orange-500"
-                          : row.total > 0
-                          ? "bg-stone-800 group-hover:bg-orange-500"
-                          : "bg-stone-300"
-                      }`}
-                      style={{ height: `${heightPct}%` }}
-                    />
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold capitalize sm:text-xs ${
-                      row.isToday ? "text-orange-700" : "text-stone-500"
-                    }`}
-                  >
-                    {row.isToday ? "Hoy" : row.shortLabel}
-                  </span>
-                  <span className="text-[10px] text-stone-400">
-                    {row.ordersCount} ped.
-                  </span>
-                </button>
-              );
-            })}
+        {/* Peak Hours Chart (RF-18) */}
+        <div
+          className={`rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs ${
+            rangeInfo.isMultiDay ? "" : "lg:col-span-2"
+          }`}
+        >
+          <h2 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+            <Clock className="h-4 w-4 text-orange-600" />
+            Horas Pico de Ventas
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Distribución horaria de ventas confirmadas en el período.
+          </p>
+          <div className="mt-4 h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={summary.peakHoursData}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="#f0ece6"
+                />
+                <XAxis
+                  dataKey="hourLabel"
+                  tick={{ fontSize: 11, fill: "#57534e" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={(v) => `$${Math.round(Number(v) / 1000)}k`}
+                  tick={{ fontSize: 11, fill: "#78716c" }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={46}
+                />
+                <Tooltip
+                  formatter={(val) => [formatCOP(Number(val)), "Facturado"]}
+                  contentStyle={{
+                    borderRadius: "14px",
+                    border: "1px solid #e7e5e4",
+                    fontSize: "12px",
+                  }}
+                />
+                <Bar dataKey="revenue" fill="#f97316" radius={[10, 10, 4, 4]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
+        </div>
+      </div>
 
-          {/* Day-by-Day Table */}
-          <div className="overflow-x-auto">
+      {/* Day-by-Day Table (when viewing Last 7 Days) */}
+      {rangeInfo.isMultiDay && (
+        <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
+          <h2 className="text-sm font-extrabold text-stone-900">
+            Cuadre Comparativo Día por Día
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Haz clic en cualquier fila para abrir el detalle exacto de esa
+            jornada.
+          </p>
+          <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[600px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-stone-200 text-[11px] uppercase tracking-wider text-stone-400">
@@ -646,6 +1027,43 @@ export function TodaySalesView({
         </div>
       </div>
 
+      {/* Closed Shifts History */}
+      {closedShifts.length > 0 && (
+        <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
+          <h2 className="text-sm font-extrabold text-stone-900">
+            Historial de Turnos Cerrados
+          </h2>
+          <div className="mt-3 divide-y divide-stone-100 text-xs">
+            {closedShifts.map((s) => (
+              <div
+                key={s.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+              >
+                <div>
+                  <span className="font-bold text-stone-900">
+                    {formatOrderDate(s.opened_at)}
+                  </span>
+                  {s.closed_at && (
+                    <span className="text-stone-400">
+                      {" "}
+                      → {formatOrderDate(s.closed_at)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-stone-500">
+                    Base: <strong>{formatCOP(s.opening_cash)}</strong>
+                  </span>
+                  <span className="font-extrabold text-emerald-700">
+                    Cierre: {formatCOP(s.closing_cash ?? 0)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Paid Orders Audit List */}
       <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between">
@@ -686,6 +1104,11 @@ export function TodaySalesView({
                   <div>
                     <p className="font-bold text-stone-900">
                       {order.customer_name}
+                      {order.order_source === "pos_local" && (
+                        <span className="ml-1.5 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800">
+                          POS
+                        </span>
+                      )}
                     </p>
                     <p className="flex items-center gap-1 text-[11px] text-stone-400">
                       <Clock className="h-3 w-3" />
@@ -711,6 +1134,89 @@ export function TodaySalesView({
           </div>
         )}
       </div>
+
+      {/* Open / Close Shift Modal */}
+      {shiftModalMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-4 backdrop-blur-xs"
+          onClick={() => setShiftModalMode(null)}
+        >
+          <form
+            onSubmit={handleConfirmShiftAction}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <h3 className="text-base font-extrabold text-stone-900">
+              {shiftModalMode === "open"
+                ? "Abrir Turno de Caja"
+                : "Cerrar Turno de Caja"}
+            </h3>
+
+            {shiftModalMode === "close" && openShift && (
+              <div className="space-y-1 rounded-2xl bg-stone-50 p-3.5 text-xs text-stone-700">
+                <div className="flex justify-between">
+                  <span>Base inicial:</span>
+                  <strong>{formatCOP(openShift.opening_cash)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Ventas en efectivo:</span>
+                  <strong>{formatCOP(shiftStats.cashSales)}</strong>
+                </div>
+                <div className="flex justify-between border-t border-stone-200 pt-1 text-emerald-800">
+                  <span>Efectivo esperado en caja:</span>
+                  <strong>{formatCOP(shiftStats.expectedDrawer)}</strong>
+                </div>
+                <div className="flex justify-between text-stone-500">
+                  <span>Total turno (todos los medios):</span>
+                  <strong>{formatCOP(shiftStats.total)}</strong>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-stone-700">
+                {shiftModalMode === "open"
+                  ? "Base inicial en efectivo (COP)"
+                  : "Efectivo real contado en caja (COP)"}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                required
+                value={shiftCashInput}
+                onChange={(e) => setShiftCashInput(e.target.value)}
+                className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-base font-extrabold text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShiftModalMode(null)}
+                className="flex-1 rounded-2xl border border-stone-200 py-2.5 text-xs font-bold text-stone-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingShift}
+                className={`flex-1 rounded-2xl py-2.5 text-xs font-extrabold text-white ${
+                  shiftModalMode === "open"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-rose-600 hover:bg-rose-700"
+                }`}
+              >
+                {savingShift
+                  ? "Guardando..."
+                  : shiftModalMode === "open"
+                  ? "Abrir Turno"
+                  : "Confirmar Cierre"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

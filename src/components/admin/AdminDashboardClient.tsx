@@ -20,13 +20,19 @@ import {
   Save,
   Search,
   Settings,
+  Sparkles,
   Store,
   Trash2,
+  Truck,
+  Utensils,
   UtensilsCrossed,
   XCircle,
+  Zap,
 } from "lucide-react";
 import {
+  deleteAddon,
   deleteCategory,
+  deleteDeliveryZone,
   deleteProduct,
   fetchCatalog,
   fetchOrders,
@@ -34,8 +40,12 @@ import {
   getAdminSession,
   isDemoMode,
   markOrderPaid,
+  saveAddon,
   saveCategory,
+  saveDeliveryZone,
   signOutAdmin,
+  toggleAddonAvailability,
+  toggleDeliveryZone,
   toggleProductAvailability,
   unmarkOrderPaid,
   updateOrderStatus,
@@ -54,17 +64,21 @@ import {
 } from "@/lib/format";
 import { buildWhatsAppUrl, sanitizeWhatsAppNumber } from "@/lib/whatsapp";
 import type {
+  Addon,
   Category,
+  DeliveryZone,
   Order,
   OrderStatus,
   PaymentMethod,
   Product,
+  ProductAddonLink,
   StoreSettings,
 } from "@/types";
 import { AdminLoginView } from "@/components/admin/AdminLoginView";
 import { ProductFormModal } from "@/components/admin/ProductFormModal";
 import { ConfirmPaymentModal } from "@/components/admin/ConfirmPaymentModal";
 import { TodaySalesView } from "@/components/admin/TodaySalesView";
+import { TableQrGenerator } from "@/components/admin/TableQrGenerator";
 
 type AdminTab = "orders" | "sales" | "menu" | "settings";
 
@@ -75,11 +89,25 @@ export function AdminDashboardClient() {
   const [activeTab, setActiveTab] = useState<AdminTab>("orders");
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [addons, setAddons] = useState<Addon[]>([]);
+  const [productAddonLinks, setProductAddonLinks] = useState<
+    ProductAddonLink[]
+  >([]);
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [todayPaidOrders, setTodayPaidOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(
     DEFAULT_STORE_SETTINGS
   );
+
+  // New Addon & Delivery Zone form state (v1.2)
+  const [newAddonName, setNewAddonName] = useState("");
+  const [newAddonPrice, setNewAddonPrice] = useState("");
+  const [savingAddon, setSavingAddon] = useState(false);
+
+  const [newZoneName, setNewZoneName] = useState("");
+  const [newZoneFee, setNewZoneFee] = useState("");
+  const [savingZone, setSavingZone] = useState(false);
 
   const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -121,6 +149,9 @@ export function AdminDashboardClient() {
       ]);
       setCategories(catalog.categories);
       setProducts(catalog.products);
+      setAddons(catalog.addons);
+      setProductAddonLinks(catalog.productAddonLinks);
+      setDeliveryZones(catalog.deliveryZones);
       setSettings(catalog.settings);
       setSettingsForm(catalog.settings);
       setOrders(orderList);
@@ -379,6 +410,94 @@ export function AdminDashboardClient() {
     }
   };
 
+  // Addons handlers (RF-13)
+  const handleAddAddon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAddonName.trim()) return;
+    setSavingAddon(true);
+    try {
+      await saveAddon({
+        name: newAddonName.trim(),
+        price: Number(newAddonPrice) || 0,
+      });
+      setNewAddonName("");
+      setNewAddonPrice("");
+      await loadAll();
+      showToast("Adición creada");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error creando adición");
+    } finally {
+      setSavingAddon(false);
+    }
+  };
+
+  const handleToggleAddon = async (addon: Addon) => {
+    const next = !addon.is_available;
+    setAddons((prev) =>
+      prev.map((a) => (a.id === addon.id ? { ...a, is_available: next } : a))
+    );
+    try {
+      await toggleAddonAvailability(addon.id, next);
+    } catch {
+      loadAll();
+    }
+  };
+
+  const handleDeleteAddon = async (addon: Addon) => {
+    if (!window.confirm(`¿Eliminar la adición "${addon.name}"?`)) return;
+    try {
+      await deleteAddon(addon.id);
+      await loadAll();
+      showToast("Adición eliminada");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error eliminando");
+    }
+  };
+
+  // Delivery Zones handlers (RF-15)
+  const handleAddZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newZoneName.trim()) return;
+    setSavingZone(true);
+    try {
+      await saveDeliveryZone({
+        neighborhood: newZoneName.trim(),
+        fee: Number(newZoneFee) || 0,
+      });
+      setNewZoneName("");
+      setNewZoneFee("");
+      await loadAll();
+      showToast("Barrio agregado");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error agregando barrio");
+    } finally {
+      setSavingZone(false);
+    }
+  };
+
+  const handleToggleZone = async (zone: DeliveryZone) => {
+    const next = !zone.is_active;
+    setDeliveryZones((prev) =>
+      prev.map((z) => (z.id === zone.id ? { ...z, is_active: next } : z))
+    );
+    try {
+      await toggleDeliveryZone(zone.id, next);
+    } catch {
+      loadAll();
+    }
+  };
+
+  const handleDeleteZone = async (zone: DeliveryZone) => {
+    if (!window.confirm(`¿Eliminar el barrio "${zone.neighborhood}"?`)) return;
+    try {
+      await deleteDeliveryZone(zone.id);
+      await loadAll();
+      showToast("Barrio eliminado");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error eliminando barrio");
+    }
+  };
+
   if (!authChecked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5]">
@@ -435,6 +554,22 @@ export function AdminDashboardClient() {
               />
               <span>{settings.is_open ? "Local Abierto" : "Local Cerrado"}</span>
             </button>
+
+            <Link
+              href="/admin/cocina"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500/15 px-3 py-2 text-xs font-extrabold text-orange-300 transition hover:bg-orange-500/25"
+            >
+              <ChefHat className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Cocina</span>
+            </Link>
+
+            <Link
+              href="/admin/pos"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-300 transition hover:bg-emerald-500/25"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Mini POS</span>
+            </Link>
 
             <Link
               href="/"
@@ -745,12 +880,28 @@ export function AdminDashboardClient() {
                             <span>
                               <strong className="text-stone-700">Entrega:</strong>{" "}
                               {DELIVERY_LABELS[order.delivery_type]}
+                              {order.delivery_type === "mesa" &&
+                              order.table_number
+                                ? ` (#${order.table_number})`
+                                : ""}
                             </span>
                             <span>
                               <strong className="text-stone-700">Pago:</strong>{" "}
                               {PAYMENT_LABELS[order.payment_method]}
                             </span>
+                            {order.order_source === "pos_local" && (
+                              <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-extrabold text-orange-800">
+                                POS Local
+                              </span>
+                            )}
                           </div>
+                          {order.delivery_type === "mesa" &&
+                            order.table_number && (
+                              <p className="mt-1.5 flex items-center gap-1 font-bold text-orange-700">
+                                <Utensils className="h-3.5 w-3.5 shrink-0" />
+                                Mesa #{order.table_number}
+                              </p>
+                            )}
                           {order.address && (
                             <p className="mt-1.5 flex items-start gap-1 text-stone-600">
                               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-600" />
@@ -770,6 +921,19 @@ export function AdminDashboardClient() {
                                 <span className="font-extrabold text-stone-900">
                                   {item.quantity}x {item.product_name}
                                 </span>
+                                {item.selected_addons &&
+                                  item.selected_addons.length > 0 && (
+                                    <div className="mt-0.5 flex flex-wrap gap-1">
+                                      {item.selected_addons.map((a) => (
+                                        <span
+                                          key={a.id}
+                                          className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-700"
+                                        >
+                                          +{a.name} ({formatCOP(a.price)})
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                 {item.notes && (
                                   <p className="mt-0.5 rounded-lg bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
                                     Nota: {item.notes}
@@ -893,6 +1057,7 @@ export function AdminDashboardClient() {
               setStatusFilter("all");
               setActiveTab("orders");
             }}
+            onShiftChanged={() => showToast("Turno de caja actualizado")}
           />
         )}
 
@@ -947,6 +1112,80 @@ export function AdminDashboardClient() {
                 >
                   <Plus className="h-4 w-4" />
                   Agregar categoría
+                </button>
+              </form>
+            </div>
+
+            {/* Addons / Extras CRUD (RF-13) */}
+            <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-xs">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-orange-600" />
+                <h2 className="text-sm font-extrabold text-stone-900">
+                  Adiciones y Extras con Precio
+                </h2>
+              </div>
+              <p className="mt-0.5 text-xs text-stone-500">
+                Crea extras (tocineta, queso, papas, salsas) y asígnalos al
+                editar cada producto.
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {addons.map((addon) => (
+                  <span
+                    key={addon.id}
+                    className={`inline-flex items-center gap-2 rounded-full border py-1.5 pr-2 pl-3 text-xs font-bold ${
+                      addon.is_available
+                        ? "border-orange-200 bg-orange-50/70 text-stone-900"
+                        : "border-stone-200 bg-stone-100 text-stone-400 line-through"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAddon(addon)}
+                      title="Activar / desactivar"
+                      className="hover:underline"
+                    >
+                      {addon.name} (+{formatCOP(addon.price)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAddon(addon)}
+                      aria-label={`Eliminar adición ${addon.name}`}
+                      className="rounded-full p-0.5 text-stone-400 transition hover:bg-rose-100 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <form
+                onSubmit={handleAddAddon}
+                className="mt-4 flex flex-col gap-2 sm:flex-row"
+              >
+                <input
+                  type="text"
+                  value={newAddonName}
+                  onChange={(e) => setNewAddonName(e.target.value)}
+                  placeholder="Nombre del extra (ej: Tocineta extra)"
+                  className="flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={newAddonPrice}
+                  onChange={(e) => setNewAddonPrice(e.target.value)}
+                  placeholder="Precio (ej: 3500)"
+                  className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none sm:w-40"
+                />
+                <button
+                  type="submit"
+                  disabled={savingAddon || !newAddonName.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-orange-600 px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-orange-700 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  Agregar extra
                 </button>
               </form>
             </div>
@@ -1067,13 +1306,14 @@ export function AdminDashboardClient() {
         )}
 
         {/* ================================================================ */}
-        {/* TAB 3: CONFIGURACIÓN DEL NEGOCIO (RF-10)                         */}
+        {/* TAB 4: CONFIGURACIÓN, BARRIOS Y QR MESAS (RF-10, RF-14, RF-15)   */}
         {/* ================================================================ */}
         {activeTab === "settings" && (
-          <section className="max-w-2xl rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs">
-            <h2 className="text-base font-extrabold text-stone-900">
-              Configuración del Local
-            </h2>
+          <div className="space-y-6">
+            <section className="max-w-3xl rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs">
+              <h2 className="text-base font-extrabold text-stone-900">
+                Configuración del Local
+              </h2>
             <p className="mt-0.5 text-xs text-stone-500">
               Ajusta el WhatsApp donde llegan los pedidos, el valor del
               domicilio y si el negocio está abierto.
@@ -1241,6 +1481,95 @@ export function AdminDashboardClient() {
               </div>
             </form>
           </section>
+
+          {/* Delivery Zones CRUD (RF-15) */}
+          <section className="max-w-3xl rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs">
+            <div className="flex items-center gap-2">
+              <Truck className="h-5 w-5 text-orange-600" />
+              <h2 className="text-base font-extrabold text-stone-900">
+                Barrios y Tarifas de Domicilio
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Si agregas barrios aquí, el cliente seleccionará su barrio en el
+              checkout y se aplicará la tarifa exacta automáticamente.
+            </p>
+
+            <div className="mt-4 divide-y divide-stone-100">
+              {deliveryZones.map((zone) => (
+                <div
+                  key={zone.id}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleZone(zone)}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                        zone.is_active
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-stone-200 text-stone-500"
+                      }`}
+                    >
+                      {zone.is_active ? "Activo" : "Inactivo"}
+                    </button>
+                    <span className="font-bold text-stone-900">
+                      {zone.neighborhood}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-extrabold text-stone-900">
+                      {zone.fee > 0 ? formatCOP(zone.fee) : "Gratis"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteZone(zone)}
+                      aria-label={`Eliminar barrio ${zone.neighborhood}`}
+                      className="rounded-lg p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleAddZone}
+              className="mt-4 flex flex-col gap-2 sm:flex-row"
+            >
+              <input
+                type="text"
+                value={newZoneName}
+                onChange={(e) => setNewZoneName(e.target.value)}
+                placeholder="Nombre del barrio (ej: Floridablanca)"
+                className="flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none"
+              />
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={newZoneFee}
+                onChange={(e) => setNewZoneFee(e.target.value)}
+                placeholder="Tarifa COP (ej: 5000)"
+                className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-medium text-stone-900 focus:border-orange-500 focus:bg-white focus:outline-none sm:w-44"
+              />
+              <button
+                type="submit"
+                disabled={savingZone || !newZoneName.trim()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-stone-950 px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-stone-800 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                Agregar barrio
+              </button>
+            </form>
+          </section>
+
+          {/* QR Table Generator (RF-14) */}
+          <div className="max-w-3xl">
+            <TableQrGenerator storeName={settings.store_name} />
+          </div>
+        </div>
         )}
       </main>
 
@@ -1256,6 +1585,14 @@ export function AdminDashboardClient() {
       <ProductFormModal
         isOpen={productModalOpen}
         categories={categories}
+        addons={addons}
+        initialAddonIds={
+          editingProduct
+            ? productAddonLinks
+                .filter((l) => l.product_id === editingProduct.id)
+                .map((l) => l.addon_id)
+            : []
+        }
         editingProduct={editingProduct}
         onClose={() => setProductModalOpen(false)}
         onSaved={() => {

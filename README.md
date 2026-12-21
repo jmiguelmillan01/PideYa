@@ -1,4 +1,4 @@
-# PideYa — Catálogo Web, Pedidos por WhatsApp y Control de Ventas Diarias 🍔🔥
+# PideYa v1.2 — Catálogo Web, WhatsApp, Pantalla de Cocina (KDS), Mini POS y Caja 🍔🔥
 
 Aplicación web **Full-Stack *mobile-first*** pensada para negocios de comidas rápidas y plancha (hamburguesas, perros calientes, salchipapas, picadas, bebidas y adiciones).
 
@@ -10,34 +10,23 @@ Permite a los clientes explorar el menú con fotos reales, personalizar notas pa
 
 ### 1. Módulo Cliente (`/`) — Público, sin registro
 - **Catálogo dinámico por categorías y búsqueda en tiempo real (`RF-01`):** Pestañas horizontales deslizables, buscador instantáneo por nombre/descripción y aviso automático si el negocio está cerrado.
-- **Personalización para la plancha (`RF-02`):** Modal de detalle con foto, descripción, chips rápidos (*Sin cebolla*, *Sin salsas*, *Salsa aparte*, *Bien asado*, *Sin tomate*, *Con todo*) y campo de notas libres.
-- **Carrito persistente (`RF-03`):** Guardado automático en `localStorage`, soporte para el mismo producto con notas distintas (ej. 1 hamburguesa sin cebolla y 1 con todo) y barra inferior fija diseñada para usar con una sola mano (*mobile-first*).
-- **Checkout rápido y envío a WhatsApp (`RF-04` / `RF-05`):**
-  - Selección de entrega (*Domicilio* con tarifa configurable o *Recoger en local*).
-  - Selección de método de pago (*Efectivo*, *Nequi*, *Daviplata* o *Transferencia*).
-  - Registro automático del pedido en base de datos con consecutivo `#PED-XXX`.
-  - Redirección a `https://wa.me/...` con mensaje estructurado, vista previa y botón para copiar el texto.
+- **Adiciones / Extras con precio y notas para la plancha (`RF-02` / `RF-13`):** Modal de detalle con checkboxes de extras (*Tocineta*, *Queso cheddar*, *Papas*, *Salsas*, etc.) que recalculan el precio unitario en vivo, más chips rápidos y notas libres.
+- **Carrito persistente (`RF-03`):** Guardado automático en `localStorage`, soporte para el mismo producto con distintas adiciones/notas y barra inferior fija *mobile-first*.
+- **Pedidos en Mesa con QR (`RF-14`):** Al escanear un enlace `/?mesa=4`, muestra banner de mesa detectada y prellena automáticamente la opción **En Mesa**.
+- **Tarifas de Domicilio por Barrio (`RF-15`):** Selector desplegable de barrios administrables que actualiza el valor del domicilio y el total al instante.
+- **Autocompletado de cliente (`RF-19`):** Guarda nombre, teléfono, barrio, dirección y método de pago en `localStorage` tras el primer pedido para compras recurrentes en segundos.
+- **Checkout rápido y envío a WhatsApp (`RF-04` / `RF-05`):** Guarda el pedido (`#PED-XXX`) y genera el mensaje estructurado para `wa.me` listando productos, adiciones, notas, barrio o número de mesa y total exacto.
 
-### 2. Módulo Administrador (`/admin`) — Protegido por login
-- **Autenticación segura (`RF-06`):** Inicio de sesión con **Supabase Auth** en producción, y botón de **Acceso Demo Admin en 1 clic** cuando corre en Modo Demo Local.
-- **CRUD de categorías, productos y fotos (`RF-07`):** Crear, editar y eliminar categorías y productos, con carga de imágenes a **Supabase Storage** (o compresión local en WebP cuando se usa el Modo Demo).
-- **Control rápido de disponibilidad (`RF-08`):** Interruptor instantáneo *Disponible / Agotado* en cada producto para reaccionar en segundos durante horas pico sin borrar ítems.
-- **Gestión de comandas y confirmación de pagos (`RF-09` / `RF-11`):**
-  - Flujo de estados: `Pendiente` → `En preparación` → `Entregado` / `Cancelado`.
-  - Filtros combinados por estado del pedido y estado de pago (*Todos*, *Sin pagar*, *Pagados*).
-  - Badges visuales (**Pagado** con hora de cobro / **Pendiente de pago**).
-  - Modal **Marcar como Pagado** que permite confirmar o cambiar el método de pago real (por ejemplo, si el cliente pidió *Efectivo* en la web pero pagó por *Nequi* al recibir) y opción **Desmarcar pago** en caso de error.
-  - Enlace directo al WhatsApp del cliente desde cada pedido.
-- **Dashboard de Ventas Diarias y Multi-día (`RF-12` — v1.1):**
-  - Contabiliza **únicamente pedidos confirmados como pagados** (`is_paid = true`) respetando la zona horaria local (`America/Bogota`, evitando reinicios prematuros a las 7:00 PM UTC).
-  - Selector de período: **Hoy**, **Ayer**, **Últimos 7 días** y **Elegir día** (selector de fecha).
-  - **KPIs de caja:** Total vendido, pedidos confirmados y ticket promedio.
-  - **Gráfico de barras de 7 días + tabla comparativa día por día** con *drill-down* en 1 clic para inspeccionar el cierre de cualquier jornada.
-  - **Desglose por método de pago** (*Efectivo*, *Nequi*, *Daviplata* y *Transferencia*) con monto, cantidad de pedidos y porcentaje.
-  - **Top 3 Productos más vendidos** del período y listado auditable de pagos confirmados.
-- **Configuración del negocio (`RF-10`):**
-  - Switch rápido global **Local Abierto / Cerrado**.
-  - Edición en vivo del nombre del local, frase principal, dirección, horario, tarifa base de domicilio y **número de WhatsApp receptor** (con normalización automática del indicativo `57` para Colombia y vista previa `wa.me/...`).
+### 2. Módulo Administrador (`/admin`), Cocina (`/admin/cocina`) y Mini POS (`/admin/pos`)
+- **Autenticación segura (`RF-06`):** Login con **Supabase Auth** en producción y botón de **Acceso Demo Admin en 1 clic** en Modo Demo Local.
+- **CRUD de categorías, productos, fotos y adiciones (`RF-07` / `RF-13`):** Gestión de categorías, productos (con subida de imágenes), extras con precio y asignación de extras por producto.
+- **Control rápido de disponibilidad (`RF-08`):** Interruptor instantáneo *Disponible / Agotado* en cada producto.
+- **Gestión de comandas y confirmación de pagos (`RF-09` / `RF-11`):** Estados (`Pendiente` → `En preparación` → `Entregado` / `Cancelado`), badges *Pagado / Pendiente de pago*, modal para confirmar o cambiar método de pago (*Efectivo*, *Nequi*, *Daviplata*, *Transferencia*) y opción *Desmarcar pago*.
+- **Pantalla de Cocina en Tiempo Real — Mini KDS (`/admin/cocina`, `RF-16`):** Vista oscura de alto contraste para tablet/celular en la plancha con alertas sonoras (`/sounds/bell.wav` + fallback Web Audio), temporizador de espera, extras/notas resaltadas y botón gigante **LISTO**. Conectada a **Supabase Realtime** (y sincronización entre pestañas con `BroadcastChannel` en Modo Demo).
+- **Turnos de Caja y Mini POS (`/admin/pos`, `RF-17`):** Apertura y cierre de turnos (`cash_shifts`) con base en efectivo y cuadre esperado (ideal para turnos nocturnos después de medianoche), más vista rápida `/admin/pos` para ventas presenciales en 2 clics.
+- **Dashboard de Ventas, Gráficos Recharts y Exportación CSV (`RF-12` / `RF-18`):** Selector (*Turno actual*, *Hoy*, *Ayer*, *Últimos 7 días*, *Elegir día*), gráficos interactivos con **Recharts** (ventas por día y **horas pico**), desglose por método de pago, Top 3 productos y botón **Exportar CSV** compatible con Excel.
+- **Configuración, Barrios y Generador de QR para Mesas (`RF-10` / `RF-14` / `RF-15`):** Edición del WhatsApp receptor (normalización automática `57`), CRUD de barrios con tarifas y generador de códigos QR descargables/imprimibles por mesa.
+- **PWA instalable (`RF-19`):** `manifest.json` e íconos `192x192` / `512x512` listos para *"Agregar a pantalla de inicio"* en Android e iOS.
 
 ---
 
@@ -120,7 +109,8 @@ No necesitas crear base de datos ni configurar claves para probar toda la aplica
 1. Crea un proyecto gratuito en [supabase.com](https://supabase.com).
 2. En el **SQL Editor** de Supabase:
    - **Instalación nueva:** ejecuta el contenido completo de [`supabase/schema.sql`](supabase/schema.sql). Esto crea las 5 tablas (`categories`, `products`, `orders`, `order_items`, `store_settings`), las políticas **RLS**, la función RPC `create_order_with_items`, el bucket `product-images` y los datos iniciales.
-   - **Si ya habías ejecutado la v1.0:** ejecuta únicamente [`supabase/migrations/v1_1_daily_sales.sql`](supabase/migrations/v1_1_daily_sales.sql) para agregar el control de pagos y ventas diarias sin perder datos.
+   - **Si ya habías ejecutado la v1.0:** ejecuta [`supabase/migrations/v1_1_daily_sales.sql`](supabase/migrations/v1_1_daily_sales.sql) y luego [`supabase/migrations/v1_2_operations_realtime.sql`](supabase/migrations/v1_2_operations_realtime.sql).
+   - **Si ya habías ejecutado la v1.1:** ejecuta únicamente [`supabase/migrations/v1_2_operations_realtime.sql`](supabase/migrations/v1_2_operations_realtime.sql) para agregar adiciones, zonas de domicilio, turnos de caja, mesa QR y Realtime en `orders`.
 3. En **Authentication → Users**, crea el usuario administrador (correo y contraseña).
 4. Copia `.env.example` como `.env.local` y agrega tus credenciales:
    ```env

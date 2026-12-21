@@ -11,7 +11,8 @@ export function sanitizeWhatsAppNumber(phone: string): string {
 
 export function buildWhatsAppOrderMessage(
   order: Order,
-  settings: StoreSettings
+  settings: StoreSettings,
+  zoneName?: string | null
 ): string {
   const subtotal = order.items.reduce(
     (acc, item) => acc + item.unit_price * item.quantity,
@@ -26,8 +27,17 @@ export function buildWhatsAppOrderMessage(
     `*Entrega:* ${DELIVERY_LABELS[order.delivery_type]}`,
   ];
 
-  if (order.delivery_type === "domicilio" && order.address) {
-    lines.push(`*Dirección:* ${order.address}`);
+  if (order.delivery_type === "mesa" && order.table_number) {
+    lines.push(`*Mesa:* #${order.table_number}`);
+  }
+
+  if (order.delivery_type === "domicilio") {
+    if (zoneName) {
+      lines.push(`*Barrio:* ${zoneName}`);
+    }
+    if (order.address) {
+      lines.push(`*Dirección:* ${order.address}`);
+    }
   }
 
   lines.push(`*Pago:* ${PAYMENT_LABELS[order.payment_method]}`);
@@ -38,6 +48,11 @@ export function buildWhatsAppOrderMessage(
     lines.push(
       `• ${item.quantity}x ${item.product_name} (${formatCOP(item.unit_price)} c/u)`
     );
+    if (item.selected_addons && item.selected_addons.length > 0) {
+      for (const addon of item.selected_addons) {
+        lines.push(`  + ${addon.name} (${formatCOP(addon.price)})`);
+      }
+    }
     if (item.notes && item.notes.trim().length > 0) {
       lines.push(`  _Nota: ${item.notes.trim()}_`);
     }

@@ -5,7 +5,22 @@ import { CartProvider } from "@/context/CartContext";
 export const metadata: Metadata = {
   title: "PideYa | Menú Digital y Pedidos por WhatsApp",
   description:
-    "Explora nuestro menú actualizado con fotos reales, arma tu pedido en segundos y envíalo ordenado directo por WhatsApp.",
+    "Explora nuestro menú actualizado con fotos reales, personaliza extras y notas, y envía tu pedido ordenado directo por WhatsApp.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "PideYa",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+    ],
+  },
 };
 
 export const viewport: Viewport = {

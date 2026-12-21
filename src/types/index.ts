@@ -1,12 +1,49 @@
-export type DeliveryType = "domicilio" | "recoger";
+export type DeliveryType = "domicilio" | "recoger" | "mesa";
 export type PaymentMethod = "efectivo" | "nequi" | "daviplata" | "transferencia";
 export type OrderStatus = "pendiente" | "preparando" | "entregado" | "cancelado";
+export type OrderSource = "web" | "pos_local";
+export type CashShiftStatus = "abierto" | "cerrado";
 
 export interface Category {
   id: string;
   name: string;
   display_order: number;
   created_at: string;
+}
+
+export interface Addon {
+  id: string;
+  name: string;
+  price: number;
+  is_available: boolean;
+  created_at: string;
+}
+
+export interface ProductAddonLink {
+  product_id: string;
+  addon_id: string;
+}
+
+export interface SelectedAddon {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface DeliveryZone {
+  id: string;
+  neighborhood: string;
+  fee: number;
+  is_active: boolean;
+}
+
+export interface CashShift {
+  id: string;
+  opened_at: string;
+  closed_at: string | null;
+  opening_cash: number;
+  closing_cash: number | null;
+  status: CashShiftStatus;
 }
 
 export interface Product {
@@ -28,6 +65,7 @@ export interface OrderItem {
   quantity: number;
   unit_price: number;
   notes?: string | null;
+  selected_addons?: SelectedAddon[];
 }
 
 export interface Order {
@@ -37,6 +75,10 @@ export interface Order {
   customer_phone: string;
   delivery_type: DeliveryType;
   address: string | null;
+  table_number: string | null;
+  order_source: OrderSource;
+  shift_id: string | null;
+  delivery_zone_id: string | null;
   payment_method: PaymentMethod;
   delivery_fee: number;
   total_amount: number;
@@ -63,6 +105,16 @@ export interface CartItem {
   product: Product;
   quantity: number;
   notes: string;
+  selectedAddons: SelectedAddon[];
+}
+
+export interface CustomerProfile {
+  customer_name: string;
+  customer_phone: string;
+  delivery_type: DeliveryType;
+  delivery_zone_id: string;
+  address: string;
+  payment_method: PaymentMethod;
 }
 
 export interface CreateOrderPayload {
@@ -70,6 +122,11 @@ export interface CreateOrderPayload {
   customer_phone: string;
   delivery_type: DeliveryType;
   address: string | null;
+  table_number?: string | null;
+  order_source?: OrderSource;
+  shift_id?: string | null;
+  delivery_zone_id?: string | null;
+  is_paid?: boolean;
   payment_method: PaymentMethod;
   delivery_fee: number;
   total_amount: number;
@@ -79,5 +136,6 @@ export interface CreateOrderPayload {
     quantity: number;
     unit_price: number;
     notes: string | null;
+    selected_addons: SelectedAddon[];
   }>;
 }

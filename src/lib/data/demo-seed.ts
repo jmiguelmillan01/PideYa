@@ -1,4 +1,13 @@
-import type { Category, Order, Product, StoreSettings } from "@/types";
+import type {
+  Addon,
+  CashShift,
+  Category,
+  DeliveryZone,
+  Order,
+  Product,
+  ProductAddonLink,
+  StoreSettings,
+} from "@/types";
 
 export const DEMO_ADMIN_EMAIL = "admin@pideya.co";
 export const DEMO_ADMIN_PASS = "demo1234";
@@ -15,6 +24,104 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 const nowIso = new Date().toISOString();
+
+export const DEMO_ADDONS: Addon[] = [
+  {
+    id: "addon-tocineta",
+    name: "Tocineta ahumada extra",
+    price: 3500,
+    is_available: true,
+    created_at: nowIso,
+  },
+  {
+    id: "addon-queso",
+    name: "Queso cheddar fundido",
+    price: 3000,
+    is_available: true,
+    created_at: nowIso,
+  },
+  {
+    id: "addon-huevo",
+    name: "Huevo frito a la plancha",
+    price: 2500,
+    is_available: true,
+    created_at: nowIso,
+  },
+  {
+    id: "addon-carne",
+    name: "Carne artesanal extra (150g)",
+    price: 7000,
+    is_available: true,
+    created_at: nowIso,
+  },
+  {
+    id: "addon-papas",
+    name: "Porción papas a la francesa",
+    price: 5000,
+    is_available: true,
+    created_at: nowIso,
+  },
+  {
+    id: "addon-salsa",
+    name: "Salsa de la casa extra",
+    price: 1500,
+    is_available: true,
+    created_at: nowIso,
+  },
+];
+
+export const DEMO_PRODUCT_ADDONS: ProductAddonLink[] = [
+  // Hamburguesas
+  { product_id: "prod-burger-especial", addon_id: "addon-tocineta" },
+  { product_id: "prod-burger-especial", addon_id: "addon-queso" },
+  { product_id: "prod-burger-especial", addon_id: "addon-huevo" },
+  { product_id: "prod-burger-especial", addon_id: "addon-carne" },
+  { product_id: "prod-burger-especial", addon_id: "addon-papas" },
+  { product_id: "prod-burger-especial", addon_id: "addon-salsa" },
+  { product_id: "prod-burger-doble", addon_id: "addon-tocineta" },
+  { product_id: "prod-burger-doble", addon_id: "addon-queso" },
+  { product_id: "prod-burger-doble", addon_id: "addon-huevo" },
+  { product_id: "prod-burger-doble", addon_id: "addon-papas" },
+  { product_id: "prod-burger-doble", addon_id: "addon-salsa" },
+  // Perros
+  { product_id: "prod-perro-especial", addon_id: "addon-tocineta" },
+  { product_id: "prod-perro-especial", addon_id: "addon-queso" },
+  { product_id: "prod-perro-especial", addon_id: "addon-papas" },
+  { product_id: "prod-perro-especial", addon_id: "addon-salsa" },
+  { product_id: "prod-perro-suizo", addon_id: "addon-tocineta" },
+  { product_id: "prod-perro-suizo", addon_id: "addon-queso" },
+  { product_id: "prod-perro-suizo", addon_id: "addon-papas" },
+  { product_id: "prod-perro-suizo", addon_id: "addon-salsa" },
+  // Salchipapas & Picadas
+  { product_id: "prod-salchipapa-gratinada", addon_id: "addon-tocineta" },
+  { product_id: "prod-salchipapa-gratinada", addon_id: "addon-queso" },
+  { product_id: "prod-salchipapa-gratinada", addon_id: "addon-salsa" },
+  { product_id: "prod-picada-plancha", addon_id: "addon-queso" },
+  { product_id: "prod-picada-plancha", addon_id: "addon-papas" },
+  { product_id: "prod-picada-plancha", addon_id: "addon-salsa" },
+  { product_id: "prod-papas-cheddar", addon_id: "addon-tocineta" },
+  { product_id: "prod-papas-cheddar", addon_id: "addon-salsa" },
+];
+
+export const DEMO_DELIVERY_ZONES: DeliveryZone[] = [
+  { id: "zone-centro", neighborhood: "Barrio Centro", fee: 3000, is_active: true },
+  { id: "zone-cabecera", neighborhood: "Cabecera", fee: 4000, is_active: true },
+  { id: "zone-sotomayor", neighborhood: "Sotomayor", fee: 4000, is_active: true },
+  { id: "zone-san-alonso", neighborhood: "San Alonso", fee: 4500, is_active: true },
+  { id: "zone-concordia", neighborhood: "La Concordia", fee: 5000, is_active: true },
+  { id: "zone-provenza", neighborhood: "Conucos / Provenza", fee: 6000, is_active: true },
+];
+
+export const DEMO_CASH_SHIFTS: CashShift[] = [
+  {
+    id: "shift-demo-today",
+    opened_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    closed_at: null,
+    opening_cash: 50000,
+    closing_cash: null,
+    status: "abierto",
+  },
+];
 
 export const DEMO_CATEGORIES: Category[] = [
   { id: "cat-burgers", name: "Hamburguesas", display_order: 1, created_at: nowIso },
@@ -133,7 +240,32 @@ function daysAgoAt(daysAgo: number, hour: number, minute: number): string {
   return d.toISOString();
 }
 
-export const DEMO_HISTORICAL_ORDERS: Order[] = [
+type RawDemoOrder = Omit<
+  Order,
+  "table_number" | "order_source" | "shift_id" | "delivery_zone_id"
+> &
+  Partial<
+    Pick<
+      Order,
+      "table_number" | "order_source" | "shift_id" | "delivery_zone_id"
+    >
+  >;
+
+function hydrateDemoOrder(raw: RawDemoOrder): Order {
+  return {
+    ...raw,
+    table_number: raw.table_number ?? null,
+    order_source: raw.order_source ?? "web",
+    shift_id: raw.shift_id ?? null,
+    delivery_zone_id: raw.delivery_zone_id ?? null,
+    items: raw.items.map((item) => ({
+      ...item,
+      selected_addons: item.selected_addons ?? [],
+    })),
+  };
+}
+
+const RAW_HISTORICAL_ORDERS: RawDemoOrder[] = [
   // Ayer (día -1): 3 pedidos pagados + 1 cancelado (no suma)
   {
     id: "ord-demo-d1-1",
@@ -616,17 +748,21 @@ export const DEMO_HISTORICAL_ORDERS: Order[] = [
   },
 ];
 
-export const DEMO_ORDERS: Order[] = [
+export const DEMO_HISTORICAL_ORDERS: Order[] =
+  RAW_HISTORICAL_ORDERS.map(hydrateDemoOrder);
+
+const RAW_TODAY_ORDERS: RawDemoOrder[] = [
   {
     id: "ord-demo-104",
     order_number: 104,
     customer_name: "Carlos Pérez",
     customer_phone: "3105551234",
     delivery_type: "domicilio",
+    delivery_zone_id: "zone-centro",
     address: "Calle 100 # 45-20, Barrio Centro",
     payment_method: "nequi",
-    delivery_fee: 4000,
-    total_amount: 70000,
+    delivery_fee: 3000,
+    total_amount: 76000,
     status: "pendiente",
     is_paid: false,
     paid_at: null,
@@ -638,8 +774,11 @@ export const DEMO_ORDERS: Order[] = [
         product_id: "prod-burger-especial",
         product_name: "Hamburguesa Especial",
         quantity: 2,
-        unit_price: 18000,
+        unit_price: 21500,
         notes: "1 sin cebolla, 1 con todo",
+        selected_addons: [
+          { id: "addon-tocineta", name: "Tocineta ahumada extra", price: 3500 },
+        ],
       },
       {
         id: "item-104-2",
@@ -649,6 +788,7 @@ export const DEMO_ORDERS: Order[] = [
         quantity: 1,
         unit_price: 22000,
         notes: null,
+        selected_addons: [],
       },
       {
         id: "item-104-3",
@@ -658,6 +798,7 @@ export const DEMO_ORDERS: Order[] = [
         quantity: 2,
         unit_price: 4000,
         notes: "Coca-Cola",
+        selected_addons: [],
       },
     ],
   },
@@ -666,15 +807,16 @@ export const DEMO_ORDERS: Order[] = [
     order_number: 103,
     customer_name: "Laura Gómez",
     customer_phone: "3184449876",
-    delivery_type: "recoger",
+    delivery_type: "mesa",
+    table_number: "4",
     address: null,
     payment_method: "efectivo",
     delivery_fee: 0,
-    total_amount: 28000,
+    total_amount: 34000,
     status: "preparando",
     is_paid: false,
     paid_at: null,
-    created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+    created_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
     items: [
       {
         id: "item-103-1",
@@ -682,8 +824,11 @@ export const DEMO_ORDERS: Order[] = [
         product_id: "prod-perro-especial",
         product_name: "Perro Caliente Especial",
         quantity: 2,
-        unit_price: 14000,
+        unit_price: 17000,
         notes: "Sin salsa de piña",
+        selected_addons: [
+          { id: "addon-queso", name: "Queso cheddar fundido", price: 3000 },
+        ],
       },
     ],
   },
@@ -693,13 +838,15 @@ export const DEMO_ORDERS: Order[] = [
     customer_name: "Andrés Morales",
     customer_phone: "3019992345",
     delivery_type: "domicilio",
+    delivery_zone_id: "zone-san-alonso",
     address: "Cra 15 # 28-11 Apto 302, San Alonso",
     payment_method: "transferencia",
-    delivery_fee: 4000,
-    total_amount: 51000,
+    delivery_fee: 4500,
+    total_amount: 51500,
     status: "entregado",
     is_paid: true,
     paid_at: new Date(Date.now() - 70 * 60 * 1000).toISOString(),
+    shift_id: "shift-demo-today",
     created_at: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
     items: [
       {
@@ -710,6 +857,7 @@ export const DEMO_ORDERS: Order[] = [
         quantity: 1,
         unit_price: 36000,
         notes: "Carne bien asada",
+        selected_addons: [],
       },
       {
         id: "item-102-2",
@@ -719,8 +867,13 @@ export const DEMO_ORDERS: Order[] = [
         quantity: 1,
         unit_price: 11000,
         notes: "Salsa aparte",
+        selected_addons: [],
       },
     ],
   },
+];
+
+export const DEMO_ORDERS: Order[] = [
+  ...RAW_TODAY_ORDERS.map(hydrateDemoOrder),
   ...DEMO_HISTORICAL_ORDERS,
 ];

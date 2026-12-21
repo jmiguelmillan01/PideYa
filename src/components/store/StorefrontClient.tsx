@@ -3,22 +3,32 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Clock,
   Flame,
   MapPin,
   Plus,
+  QrCode,
   Search,
-  ShoppingBag,
   ShieldCheck,
+  ShoppingBag,
+  Sparkles,
   Truck,
   X,
-  AlertTriangle,
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { fetchCatalog, isDemoMode } from "@/lib/data/repository";
 import { DEFAULT_STORE_SETTINGS } from "@/lib/data/demo-seed";
 import { formatCOP } from "@/lib/format";
-import type { Category, Product, StoreSettings } from "@/types";
+import type {
+  Addon,
+  Category,
+  DeliveryZone,
+  Product,
+  ProductAddonLink,
+  SelectedAddon,
+  StoreSettings,
+} from "@/types";
 import { ProductDetailModal } from "@/components/store/ProductDetailModal";
 import { CartCheckoutDrawer } from "@/components/store/CartCheckoutDrawer";
 
@@ -27,17 +37,33 @@ export function StorefrontClient() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [addons, setAddons] = useState<Addon[]>([]);
+  const [productAddonLinks, setProductAddonLinks] = useState<
+    ProductAddonLink[]
+  >([]);
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(
     DEFAULT_STORE_SETTINGS
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [tableFromUrl, setTableFromUrl] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Detect ?mesa=X from QR scan (RF-14)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const mesa = params.get("mesa")?.trim();
+    if (mesa) {
+      setTableFromUrl(mesa);
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -46,6 +72,9 @@ export function StorefrontClient() {
         if (!mounted) return;
         setCategories(snapshot.categories);
         setProducts(snapshot.products);
+        setAddons(snapshot.addons);
+        setProductAddonLinks(snapshot.productAddonLinks);
+        setDeliveryZones(snapshot.deliveryZones);
         setSettings(snapshot.settings);
       })
       .catch((err) => {
@@ -62,6 +91,21 @@ export function StorefrontClient() {
       mounted = false;
     };
   }, []);
+
+  const addonsByProductId = useMemo(() => {
+    const addonMap = new Map<string, Addon>();
+    for (const a of addons) addonMap.set(a.id, a);
+
+    const map = new Map<string, Addon[]>();
+    for (const link of productAddonLinks) {
+      const addon = addonMap.get(link.addon_id);
+      if (!addon || !addon.is_available) continue;
+      const list = map.get(link.product_id) ?? [];
+      list.push(addon);
+      map.set(link.product_id, list);
+    }
+    return map;
+  }, [addons, productAddonLinks]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -91,9 +135,31 @@ export function StorefrontClient() {
       }));
   }, [categories, filteredProducts]);
 
-  const handleAddToCart = (product: Product, quantity: number, notes: string) => {
-    addItem(product, quantity, notes);
-    setToastMessage(`Agregado: ${quantity}x ${product.name}`);
+  const activeZones = useMemo(
+    () => deliveryZones.filter((z) => z.is_active),
+    [deliveryZones]
+  );
+
+  const deliveryFeeBadgeText = useMemo(() => {
+    if (activeZones.length > 0) {
+      const minFee = Math.min(...activeZones.map((z) => Number(z.fee)));
+      return `Domicilios desde ${formatCOP(minFee)}`;
+    }
+    return `Domicilio: ${
+      settings.delivery_fee > 0 ? formatCOP(settings.delivery_fee) : "Gratis"
+    }`;
+  }, [activeZones, settings.delivery_fee]);
+
+  const handleAddToCart = (
+    product: Product,
+    quantity: number,
+    notes: string,
+    selectedAddons: SelectedAddon[]
+  ) => {
+    addItem(product, quantity, notes, selectedAddons);
+    const extrasSuffix =
+      selectedAddons.length > 0 ? ` (+${selectedAddons.length} extra)` : "";
+    setToastMessage(`Agregado: ${quantity}x ${product.name}${extrasSuffix}`);
     setTimeout(() => setToastMessage(null), 2200);
   };
 
@@ -171,10 +237,7 @@ export function StorefrontClient() {
 
               <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-900/90 px-3 py-1 font-medium text-stone-300 ring-1 ring-stone-800">
                 <Truck className="h-3.5 w-3.5 text-orange-400" />
-                Domicilio:{" "}
-                {settings.delivery_fee > 0
-                  ? formatCOP(settings.delivery_fee)
-                  : "Gratis"}
+                {deliveryFeeBadgeText}
               </span>
             </div>
 
@@ -185,6 +248,35 @@ export function StorefrontClient() {
           </div>
         </div>
       </header>
+
+      {/* QR Table Banner (RF-14) */}
+      {tableFromUrl && (
+        <div className="mx-auto mt-4 max-w-5xl px-4 sm:px-6">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-orange-300 bg-orange-50 px-4 py-3 text-orange-950 shadow-xs">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-white">
+                <QrCode className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="font-extrabold">
+                  Mesa #{tableFromUrl} seleccionada
+                </p>
+                <p className="text-xs text-orange-800">
+                  Arma tu pedido y te lo llevamos directo a tu mesa.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTableFromUrl(null)}
+              aria-label="Quitar mesa"
+              className="rounded-lg p-1.5 text-orange-700 hover:bg-orange-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Closed Store Banner (Flowchart 4.1) */}
       {!loading && !settings.is_open && (
@@ -312,6 +404,8 @@ export function StorefrontClient() {
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   {items.map((product) => {
                     const unavailable = !product.is_available;
+                    const productAddonsCount =
+                      addonsByProductId.get(product.id)?.length ?? 0;
                     return (
                       <article
                         key={product.id}
@@ -331,6 +425,12 @@ export function StorefrontClient() {
                             loading="lazy"
                             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                           />
+                          {!unavailable && productAddonsCount > 0 && (
+                            <span className="absolute top-2.5 left-2.5 hidden items-center gap-1 rounded-full bg-stone-950/75 px-2.5 py-0.5 text-[10px] font-bold text-orange-300 backdrop-blur-xs sm:inline-flex">
+                              <Sparkles className="h-3 w-3" />
+                              +{productAddonsCount} extras
+                            </span>
+                          )}
                           {unavailable && (
                             <div className="absolute inset-0 flex items-center justify-center bg-stone-950/60">
                               <span className="rounded-full bg-stone-900 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white ring-1 ring-white/20">
@@ -408,7 +508,9 @@ export function StorefrontClient() {
                     Ver mi pedido
                   </span>
                   <span className="block text-[11px] text-stone-400">
-                    Listo para enviar por WhatsApp
+                    {tableFromUrl
+                      ? `Para Mesa #${tableFromUrl}`
+                      : "Listo para enviar por WhatsApp"}
                   </span>
                 </div>
               </div>
@@ -424,18 +526,23 @@ export function StorefrontClient() {
         </div>
       )}
 
-      {/* Product Detail & Notes Modal (RF-02) */}
+      {/* Product Detail, Addons & Notes Modal (RF-02, RF-13) */}
       <ProductDetailModal
         product={selectedProduct}
+        availableAddons={
+          selectedProduct ? addonsByProductId.get(selectedProduct.id) ?? [] : []
+        }
         storeIsOpen={settings.is_open}
         onClose={() => setSelectedProduct(null)}
         onAdd={handleAddToCart}
       />
 
-      {/* Cart & WhatsApp Checkout Drawer (RF-03, RF-04, RF-05) */}
+      {/* Cart & WhatsApp Checkout Drawer (RF-03, RF-04, RF-05, RF-14, RF-15, RF-19) */}
       <CartCheckoutDrawer
         isOpen={cartOpen}
         settings={settings}
+        deliveryZones={deliveryZones}
+        initialTableNumber={tableFromUrl}
         onClose={() => setCartOpen(false)}
       />
     </div>

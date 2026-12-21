@@ -40,8 +40,10 @@ create table if not exists public.orders (
   order_number integer generated always as identity (start with 101 increment by 1) unique not null,
   customer_name text not null,
   customer_phone text not null,
-  delivery_type text not null check (delivery_type in ('domicilio', 'recoger')),
+  delivery_type text not null check (delivery_type in ('domicilio', 'recoger', 'mesa')),
   address text,
+  table_number text null,
+  order_source text not null default 'web' check (order_source in ('web', 'pos_local')),
   payment_method text not null check (payment_method in ('efectivo', 'nequi', 'daviplata', 'transferencia')),
   delivery_fee numeric(12, 0) not null default 0,
   total_amount numeric(12, 0) not null check (total_amount >= 0),
@@ -65,7 +67,8 @@ create table if not exists public.order_items (
   product_name text not null,
   quantity int not null check (quantity > 0),
   unit_price numeric(12, 0) not null check (unit_price >= 0),
-  notes text
+  notes text,
+  selected_addons jsonb not null default '[]'::jsonb
 );
 
 create index if not exists idx_order_items_order_id on public.order_items(order_id);

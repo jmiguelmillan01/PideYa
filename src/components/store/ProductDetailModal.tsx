@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Minus, Plus, X, MessageSquarePlus, Flame } from "lucide-react";
-import type { Product } from "@/types";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Flame,
+  MessageSquarePlus,
+  Minus,
+  Plus,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type { Addon, Product, SelectedAddon } from "@/types";
 import { formatCOP } from "@/lib/format";
 
 const QUICK_NOTES = [
@@ -16,24 +24,33 @@ const QUICK_NOTES = [
 
 interface ProductDetailModalProps {
   product: Product | null;
+  availableAddons: Addon[];
   storeIsOpen: boolean;
   onClose: () => void;
-  onAdd: (product: Product, quantity: number, notes: string) => void;
+  onAdd: (
+    product: Product,
+    quantity: number,
+    notes: string,
+    selectedAddons: SelectedAddon[]
+  ) => void;
 }
 
 export function ProductDetailModal({
   product,
+  availableAddons,
   storeIsOpen,
   onClose,
   onAdd,
 }: ProductDetailModalProps) {
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState("");
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (product) {
       setQuantity(1);
       setNotes("");
+      setSelectedAddonIds([]);
     }
   }, [product]);
 
@@ -46,7 +63,29 @@ export function ProductDetailModal({
     return () => window.removeEventListener("keydown", handleKey);
   }, [product, onClose]);
 
+  const selectedAddons = useMemo<SelectedAddon[]>(() => {
+    const idSet = new Set(selectedAddonIds);
+    return availableAddons
+      .filter((a) => idSet.has(a.id) && a.is_available)
+      .map((a) => ({ id: a.id, name: a.name, price: Number(a.price) }));
+  }, [availableAddons, selectedAddonIds]);
+
+  const addonsTotal = useMemo(
+    () => selectedAddons.reduce((sum, a) => sum + a.price, 0),
+    [selectedAddons]
+  );
+
   if (!product) return null;
+
+  const unitPrice = Number(product.price) + addonsTotal;
+
+  const toggleAddon = (addonId: string) => {
+    setSelectedAddonIds((prev) =>
+      prev.includes(addonId)
+        ? prev.filter((id) => id !== addonId)
+        : [...prev, addonId]
+    );
+  };
 
   const toggleQuickNote = (chip: string) => {
     setNotes((prev) => {
@@ -66,9 +105,11 @@ export function ProductDetailModal({
 
   const handleConfirm = () => {
     if (!storeIsOpen || !product.is_available) return;
-    onAdd(product, quantity, notes);
+    onAdd(product, quantity, notes, selectedAddons);
     onClose();
   };
+
+  const activeAddons = availableAddons.filter((a) => a.is_available);
 
   return (
     <div
@@ -83,13 +124,13 @@ export function ProductDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header image */}
-        <div className="relative h-60 w-full shrink-0 bg-stone-900 sm:h-64">
+        <div className="relative h-56 w-full shrink-0 bg-stone-900 sm:h-60">
           <img
             src={product.image_url || "/images/hamburguesa-especial.jpg"}
             alt={product.name}
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-stone-950/30" />
+          <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-transparent to-stone-950/30" />
 
           <button
             type="button"
@@ -108,7 +149,7 @@ export function ProductDetailModal({
               {product.name}
             </h2>
             <span className="shrink-0 rounded-full bg-orange-600 px-3 py-1 text-base font-extrabold text-white shadow-md">
-              {formatCOP(product.price)}
+              {formatCOP(unitPrice)}
             </span>
           </div>
         </div>
@@ -118,6 +159,57 @@ export function ProductDetailModal({
           <p className="text-sm leading-relaxed text-stone-600">
             {product.description || "Preparado al instante en nuestra plancha."}
           </p>
+
+          {/* Addons / Extras Section (RF-13) */}
+          {activeAddons.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-sm font-bold text-stone-800">
+                  <Sparkles className="h-4 w-4 text-orange-600" />
+                  ¿Deseas agregar extras?
+                </span>
+                <span className="text-xs font-medium text-stone-400">
+                  Opcional · Múltiple
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2">
+                {activeAddons.map((addon) => {
+                  const checked = selectedAddonIds.includes(addon.id);
+                  return (
+                    <button
+                      key={addon.id}
+                      type="button"
+                      onClick={() => toggleAddon(addon.id)}
+                      className={`flex items-center justify-between rounded-2xl border-2 px-3.5 py-2.5 text-left transition ${
+                        checked
+                          ? "border-orange-600 bg-orange-50/80"
+                          : "border-stone-200 bg-stone-50/60 hover:border-stone-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
+                            checked
+                              ? "border-orange-600 bg-orange-600 text-white"
+                              : "border-stone-300 bg-white"
+                          }`}
+                        >
+                          {checked && <Check className="h-3.5 w-3.5" />}
+                        </span>
+                        <span className="text-xs font-bold text-stone-900">
+                          {addon.name}
+                        </span>
+                      </div>
+                      <span className="text-xs font-extrabold text-orange-700">
+                        +{formatCOP(addon.price)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Notes section (RF-02) */}
           <div className="space-y-3">
@@ -213,7 +305,7 @@ export function ProductDetailModal({
                   <Flame className="h-4 w-4" />
                   Agregar
                 </span>
-                <span>{formatCOP(product.price * quantity)}</span>
+                <span>{formatCOP(unitPrice * quantity)}</span>
               </button>
             </div>
           )}

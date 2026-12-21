@@ -95,6 +95,7 @@ export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 export const DELIVERY_LABELS: Record<DeliveryType, string> = {
   domicilio: "Domicilio",
   recoger: "Recoger en local",
+  mesa: "Consumo en mesa",
 };
 
 export const ORDER_STATUS_META: Record<
